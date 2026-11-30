@@ -247,5 +247,14 @@
       "SKILL.md",
       "LICENSE"
     ]
+  },
+  {
+    "local": "plugins/finance-analysis/skills/tushare-data",
+    "repo": "waditu-tushare/skills",
+    "path": "tushare-data",
+    "include": [
+      "SKILL.md",
+      "references/数据接口.md"
+    ]
   }
 ]
