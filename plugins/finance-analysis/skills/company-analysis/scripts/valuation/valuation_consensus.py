@@ -555,6 +555,25 @@ def expected_primary_range(calculation: Mapping, primary_method_id: str) -> dict
     }
 
 
+def valuation_score(consensus: Mapping, calculation: Mapping) -> tuple[Decimal | None, str | None]:
+    """估值分 = 100 ×（主方法乐观上界 − 现价）÷（乐观上界 − 保守下界），截断到 0–100；为空时给出原因。"""
+    precision = consensus.get("publication_precision_state")
+    if precision not in {"supported", "conditional"}:
+        return None, f"估值精度 {precision}，区间不具备方向判断力"
+    primary = calculation["primary"]
+    if primary["current_price"] is None:
+        return None, "无可核验股价"
+    method = next(item for item in calculation["methods"] if item["method_id"] == primary["method_id"])
+    ranges = {item["scenario"]: item["price_range"] for item in method["scenarios"]}
+    lower = _decimal(ranges["conservative"]["lower"], "primary conservative lower")
+    upper = _decimal(ranges["optimistic"]["upper"], "primary optimistic upper")
+    if upper <= lower:
+        raise ValuationConsensusError("primary optimistic upper must exceed conservative lower")
+    price = _decimal(primary["current_price"], "primary current_price")
+    score = Decimal(100) * (upper - price) / (upper - lower)
+    return min(max(score, ZERO), Decimal(100)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP), None
+
+
 def _unbound_scenario_evidence(methods: Sequence[Mapping]) -> list[str]:
     # dcf/sotp scenarios cite evidence per bound; an unbound range caps precision.
     unbound = []

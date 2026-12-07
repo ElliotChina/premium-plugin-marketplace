@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import unittest
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -26,15 +27,37 @@ class RubricStructureTest(unittest.TestCase):
     def setUp(self):
         self.rubric = fx.load_rubric()
 
-    def test_five_axes_twenty_seven_dimensions(self):
+    def test_six_axes_twenty_nine_dimensions(self):
         self.assertEqual(
             [axis["axis_id"] for axis in self.rubric["axes"]],
             ["industry-quality", "business-quality", "financial-quality",
-             "governance-capital-allocation", "future-prospects"],
+             "governance-capital-allocation", "industry-outlook", "company-growth"],
         )
         sizes = [len(axis["dimensions"]) for axis in self.rubric["axes"]]
-        self.assertEqual(sizes, [6, 6, 5, 5, 5])
-        self.assertEqual(sum(sizes), 27)
+        self.assertEqual(sizes, [6, 6, 5, 5, 3, 4])
+        self.assertEqual(sum(sizes), 29)
+
+    def test_outlook_and_growth_dimensions(self):
+        axes = {
+            axis["axis_id"]: [(d["dimension_id"], d["weight"]) for d in axis["dimensions"]]
+            for axis in self.rubric["axes"]
+        }
+        self.assertEqual(axes["industry-outlook"], [
+            ("industry-demand-growth", 40), ("supply-profit-pool", 40),
+            ("technology-policy-change", 20),
+        ])
+        self.assertEqual(axes["company-growth"], [
+            ("addressable-demand-growth", 25), ("share-business-expansion", 25),
+            ("historical-growth-quality", 20), ("growth-economics-funding", 30),
+        ])
+
+    def test_aggregation_weights(self):
+        policy = self.rubric["aggregation_policy"]
+        self.assertEqual(policy["industry_weights"],
+                         {"industry-quality": 0.6, "industry-outlook": 0.4})
+        self.assertEqual(policy["overall_weights"], {
+            "core-quality": 0.35, "valuation": 0.3, "company-growth": 0.2, "industry": 0.15,
+        })
 
     def test_axis_weights_and_anchors(self):
         anchor_total = 0
@@ -46,7 +69,18 @@ class RubricStructureTest(unittest.TestCase):
                     dimension["dimension_id"],
                 )
                 anchor_total += 5
-        self.assertEqual(anchor_total, 135)
+        self.assertEqual(anchor_total, 145)
+
+    def test_cycle_inventory_excludes_future_supply(self):
+        component = next(c for c in self.rubric["cycle_rubric"]["components"]
+                         if c["component_id"] == "inventory-capacity")
+        scored_text = json.dumps(
+            [component["anchors"], component["raw_metrics"], component["missing_data_rule"]],
+            ensure_ascii=False,
+        )
+        for word in ("在建", "投放", "未来"):
+            self.assertNotIn(word, scored_text)
+        self.assertIn("supply-profit-pool", component["applicability"])
 
     def test_cycle_components_and_rules(self):
         components = self.rubric["cycle_rubric"]["components"]
@@ -105,6 +139,25 @@ class ScoringInputTest(unittest.TestCase):
         with self.assertRaises(sc.ScoringError):
             sc.validate_scoring_input(scoring_input)
 
+    def _rejects_policy(self, mutate):
+        rubric = fx.load_rubric()
+        mutate(rubric["aggregation_policy"])
+        with self.assertRaises(sc.ScoringError):
+            sc.validate_scoring_input(fx.build_input(rubric))
+
+    def test_rejects_industry_weights_on_unknown_axis(self):
+        self._rejects_policy(lambda policy: policy.update(
+            industry_weights={"industry-quality": 0.6, "missing-axis": 0.4}))
+
+    def test_rejects_overall_weights_not_totalling_one(self):
+        self._rejects_policy(lambda policy: policy["overall_weights"].update(industry=0.25))
+
+    def test_rejects_overall_weights_with_other_components(self):
+        def rename(policy):
+            weights = policy["overall_weights"]
+            weights["cycle"] = weights.pop("industry")
+        self._rejects_policy(rename)
+
 
 class CoreQualityFormulaTest(unittest.TestCase):
     """T09–T12：几何核心质量分公式（方案算例）。"""
@@ -140,6 +193,40 @@ class CoreQualityFormulaTest(unittest.TestCase):
         self.assertIsNone(self._q(90, None, 80))
 
 
+class WeightedGeometricTest(unittest.TestCase):
+    """行业分与综合分共用的加权几何平均（方案算例）。"""
+
+    def _g(self, scores, weights):
+        value = sc._weighted_geometric(
+            {key: None if score is None else Decimal(str(score)) for key, score in scores.items()},
+            weights, 50,
+        )
+        return None if value is None else value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+
+    def test_industry_examples(self):
+        weights = fx.load_rubric()["aggregation_policy"]["industry_weights"]
+        for quality, outlook, expected in ((85, 80, "83.0"), (55, 50, "52.9"),
+                                           (85, 25, "52.1"), (30, 80, "44.4")):
+            self.assertEqual(
+                self._g({"industry-quality": quality, "industry-outlook": outlook}, weights),
+                Decimal(expected),
+            )
+
+    def test_overall_examples(self):
+        weights = fx.load_rubric()["aggregation_policy"]["overall_weights"]
+        cases = (((80, 50, 60, 60), "62.8"), ((80, 85, 60, 60), "73.7"),
+                 ((30, 100, 50, 50), "51.5"), ((90, 10, 80, 70), "43.8"))
+        for (quality, valuation, growth, industry), expected in cases:
+            scores = {"core-quality": quality, "valuation": valuation,
+                      "company-growth": growth, "industry": industry}
+            self.assertEqual(self._g(scores, weights), Decimal(expected))
+
+    def test_zero_gives_zero_and_null_gives_null(self):
+        weights = {"a": 0.5, "b": 0.5}
+        self.assertEqual(self._g({"a": 0, "b": 80}, weights), Decimal("0"))
+        self.assertIsNone(self._g({"a": None, "b": 0}, weights))
+
+
 class AggregationTest(unittest.TestCase):
     """T13–T20：轴分、风险规则作用域、状态推导。"""
 
@@ -147,7 +234,8 @@ class AggregationTest(unittest.TestCase):
         _in, _card, consensus = aggregate()
         self.assertEqual(consensus["core_quality"]["score"], 75.0)
         self.assertEqual([axis["effective_score"] for axis in consensus["axis_scores"]],
-                         [75.0] * 5)
+                         [75.0] * 6)
+        self.assertEqual(consensus["industry_score"], 75.0)
         self.assertEqual(consensus["risk_state"], "clear")
         self.assertEqual(consensus["assessment_state"], "supported")
         self.assertEqual(consensus["sensitivity_range"], None)
@@ -205,6 +293,32 @@ class AggregationTest(unittest.TestCase):
         self.assertIsNotNone(sensitivity)
         self.assertLess(sensitivity["low"], consensus["core_quality"]["score"])
         self.assertGreaterEqual(sensitivity["high"], consensus["core_quality"]["score"])
+
+
+class IndustryScoreTest(unittest.TestCase):
+    """行业分 = 行业结构质量^0.6 × 行业前景^0.4，不进入核心质量分。"""
+
+    def _dimensions(self, axis_id):
+        return [d["dimension_id"] for axis in fx.load_rubric()["axes"]
+                if axis["axis_id"] == axis_id for d in axis["dimensions"]]
+
+    def test_mixed_industry_axes(self):
+        bands = {d: 100 for d in self._dimensions("industry-quality")}
+        bands |= {d: 50 for d in self._dimensions("industry-outlook")}
+        _in, _card, consensus = aggregate(bands=bands)
+        self.assertEqual(consensus["industry_score"], 75.8)
+        self.assertEqual(consensus["core_quality"]["score"], 75.0)
+
+    def test_unassessable_outlook_nulls_industry_only(self):
+        _in, _card, consensus = aggregate(bands={"industry-demand-growth": None})
+        self.assertIsNone(consensus["industry_score"])
+        self.assertEqual(consensus["core_quality"]["score"], 75.0)
+        self.assertEqual(consensus["assessment_state"], "supported")
+
+    def test_zero_axis_gives_zero(self):
+        _in, _card, consensus = aggregate(
+            bands={d: 0 for d in self._dimensions("industry-outlook")})
+        self.assertEqual(consensus["industry_score"], 0.0)
 
 
 class CycleAssessmentTest(unittest.TestCase):
@@ -283,10 +397,17 @@ class SummaryBlockTest(unittest.TestCase):
         self.assertEqual(summary.count(sc.SUMMARY_END), 1)
         again = sc.render_scoring_summary(consensus, fx.assessment_context())
         self.assertEqual(again, summary)
+        self.assertIn("| 行业分 | 75.0 |", summary)
 
     def test_validate_consensus_roundtrip(self):
         _in, _card, consensus = aggregate()
         self.assertEqual(sc.validate_consensus(consensus)["schema_version"], sc.CONSENSUS_SCHEMA)
+
+    def test_validate_consensus_requires_industry_score(self):
+        _in, _card, consensus = aggregate()
+        consensus.pop("industry_score")
+        with self.assertRaises(sc.ScoringError):
+            sc.validate_consensus(consensus)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ import re
 import shutil
 import sys
 import tempfile
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -75,6 +76,10 @@ SOURCE_RANGE = re.compile(r"S[1-9][0-9]*\s*[-–—~至]\s*(?:S)?[1-9][0-9]*")
 SIMPLE_RECONCILIATION = re.compile(
     r"(?<!\d)(\d+(?:\.\d+)?)\s*([+＋−－–-])\s*(\d+(?:\.\d+)?)\s*[=＝]\s*(\d+(?:\.\d+)?)"
 )
+SUMMARY_BLOCK = re.compile(
+    re.escape(scoring_consensus.SUMMARY_START) + r".*?" + re.escape(scoring_consensus.SUMMARY_END), re.S)
+OVERALL_BLOCK = re.compile(
+    re.escape(scoring_consensus.OVERALL_START) + r".*?" + re.escape(scoring_consensus.OVERALL_END), re.S)
 
 
 class JsonArgumentParser(argparse.ArgumentParser):
@@ -89,6 +94,7 @@ def _range_bound_present(body: str, bound: str) -> bool:
 
 def _valuation_report_consistency(consensus: dict, calculation: dict, body: str) -> list[str]:
     """Cross-check the report text against the deterministic valuation artifacts."""
+    body = OVERALL_BLOCK.sub("", body)  # 综合分块里的原因与数字不能替正文满足以下披露检查
     errors: list[str] = []
     primary_method_id = consensus.get("primary_method_id")
     try:
@@ -245,17 +251,19 @@ def _research_template(company: str) -> str:
 | stress-covenant-breach | 待填写 | 待填写 | 待填写 |
 | material-reporting-uncertainty | 待填写 | 待填写 | 待填写 |
 
-## 前景与估值桥接
+## 成长、行业前景与估值桥接
 
-未来前景轴不进入核心质量分；逐维把前景判断桥接到估值情景假设，防止同一判断在评分和估值中重复计分。无对应假设的维度写“未桥接”及原因。
+估值情景只承接评分已作出的判断，不另起一套成长假设：收入增长假设只承接公司成长性维度，行业前景维度只桥接利润率、价格与供给类假设。industry-demand-growth 经 addressable-demand-growth 进入收入假设，本行写“未桥接”并注明承接维度，避免行业增长与可服务需求增长叠加进同一增速。逐维写判断、依据与对应估值情景假设；无对应假设的维度写“未桥接”及原因。
 
-| 前景维度 | 判断与依据 | 对应估值情景假设 |
+| 维度 | 判断与依据 | 对应估值情景假设 |
 |---|---|---|
-| addressable-demand-growth | 待填写 | 待填写 |
+| industry-demand-growth | 待填写 | 待填写 |
 | supply-profit-pool | 待填写 | 待填写 |
-| share-business-expansion | 待填写 | 待填写 |
-| growth-economics-funding | 待填写 | 待填写 |
 | technology-policy-change | 待填写 | 待填写 |
+| addressable-demand-growth | 待填写 | 待填写 |
+| share-business-expansion | 待填写 | 待填写 |
+| historical-growth-quality | 待填写 | 待填写 |
+| growth-economics-funding | 待填写 | 待填写 |
 
 ## 冻结前反方审视
 
@@ -379,26 +387,48 @@ def _scoring_summary_consistency(run_dir: Path, body: str) -> list[str]:
     if not consensus_path.is_file() or not input_path.is_file():
         return []
     try:
-        consensus = _json(consensus_path)
-        scoring_input = _json(input_path)
-        scoring_consensus.validate_consensus(consensus)
-        scoring_consensus.validate_scoring_input(scoring_input)
+        consensus, scoring_input = _scoring_artifacts(run_dir)
         expected = scoring_consensus.render_scoring_summary(
             consensus, scoring_input["assessment_context"],
         )
     except (OSError, ValueError, KeyError) as exc:
         return [f"评分共识工件无法复核：{exc}"]
-    blocks = re.findall(
-        re.escape(scoring_consensus.SUMMARY_START) + r"(.*?)"
-        + re.escape(scoring_consensus.SUMMARY_END), body, re.S,
-    )
+    return _block_errors(body, SUMMARY_BLOCK, expected, "评分摘要块", "共识 summary_markdown")
+
+
+def _scoring_artifacts(run_dir: Path) -> tuple[Mapping, Mapping]:
+    """Load the completed scoring consensus and its frozen input, both validated."""
+    scoring_dir = run_dir / "analysis" / "scoring"
+    return (scoring_consensus.validate_consensus(_json(scoring_dir / "consensus.json")),
+            scoring_consensus.validate_scoring_input(_json(scoring_dir / "input.json")))
+
+
+def _block_errors(body: str, block: re.Pattern[str], expected: str, name: str, source: str) -> list[str]:
+    """Require exactly one delimited block in the report, identical to the expected render."""
+    blocks = block.findall(body)
     if len(blocks) != 1:
-        return [f"报告需要恰好一个评分摘要块；当前 {len(blocks)} 个"]
-    normalize = lambda text: text.replace("\r\n", "\n")
-    actual = scoring_consensus.SUMMARY_START + blocks[0] + scoring_consensus.SUMMARY_END
-    if normalize(actual) != normalize(expected):
-        return ["报告评分摘要块与共识 summary_markdown 不一致；请重新生成"]
+        return [f"报告需要恰好一个{name}；当前 {len(blocks)} 个"]
+    if blocks[0].replace("\r\n", "\n") != expected.replace("\r\n", "\n"):
+        return [f"报告{name}与{source} 不一致；请重新生成"]
     return []
+
+
+def _overall_markdown(run_dir: Path, valuation: dict, calculation: dict) -> str:
+    """用冻结评分输入的 overall_weights 与估值分渲染综合分块。"""
+    consensus, scoring_input = _scoring_artifacts(run_dir)
+    return scoring_consensus.render_overall_block(
+        consensus, scoring_input["aggregation_policy"],
+        *valuation_consensus.valuation_score(valuation, calculation))
+
+
+def _overall_consistency(run_dir: Path, valuation: dict, calculation: dict,
+                         body: str) -> tuple[str | None, list[str]]:
+    """Recompute the overall-score block and require exactly one identical copy in the report."""
+    try:
+        expected = _overall_markdown(run_dir, valuation, calculation)
+    except (OSError, ValueError, KeyError, TypeError, StopIteration, ArithmeticError) as exc:
+        return None, [f"综合分无法复核：{exc}"]
+    return expected, _block_errors(body, OVERALL_BLOCK, expected, "综合分块", "重算的 overall_markdown")
 
 
 def check(args: argparse.Namespace) -> dict:
@@ -539,6 +569,7 @@ def check(args: argparse.Namespace) -> dict:
         warnings.append("冻结事实的来源未列入报告引用：" + ", ".join(unlisted))
     scoring = company_scoring.status(str(run_dir))
     valuation = company_valuation.status(str(run_dir))
+    overall_markdown = None
     if scoring.get("status") != "complete":
         errors.append(f"评分未完成：{scoring.get('status')}")
     else:
@@ -555,11 +586,16 @@ def check(args: argparse.Namespace) -> dict:
             errors.append(f"估值工件无法读取：{exc}")
         else:
             errors.extend(_valuation_report_consistency(consensus, calculation, body))
+            if scoring.get("status") == "complete":
+                overall_markdown, overall_errors = _overall_consistency(
+                    run_dir, consensus, calculation, body)
+                errors.extend(overall_errors)
     return {"valid": not errors, "errors": errors, "warnings": warnings,
             "chapter_states": states, "scoring_status": scoring.get("status"),
             "valuation_status": valuation.get("status"), "report": str(report),
             "run_id": metadata.get("run_id"), "cited_sources": cited_sources,
-            "fact_sources": fact_sources, "url_only_sources": audit["url_only_sources"]}
+            "fact_sources": fact_sources, "url_only_sources": audit["url_only_sources"],
+            "overall_markdown": overall_markdown}
 
 
 def publish(args: argparse.Namespace) -> dict:
