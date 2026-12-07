@@ -1,8 +1,9 @@
-"""Pure validation and aggregation contracts for the v2 five-axis scoring rubric.
+"""Pure validation and aggregation contracts for the v3 six-axis scoring rubric.
 
-单版本替换：只支持 rubric-v2 量表、input-v3 冻结输入、scorecard-v4 评分卡与
-consensus-v4 共识；旧 schema 一律拒绝。核心公式 core-quality-geometric-v1：
-Q = B^0.4 * F^0.4 * G^0.2（等价于 (B^2 * F^2 * G)^(1/5)，Decimal 固定精度）。
+单版本替换：只支持 rubric-v3 量表、input-v3 冻结输入、scorecard-v4 评分卡与
+consensus-v5 共识；旧 schema 一律拒绝。核心公式 core-quality-geometric-v1：
+Q = B^0.4 * F^0.4 * G^0.2（等价于 (B^2 * F^2 * G)^(1/5)，Decimal 固定精度）；
+行业分与综合分按 aggregation_policy 的权重做同一种加权几何平均。
 """
 
 from __future__ import annotations
@@ -21,10 +22,18 @@ import evidence_contract as _evidence
 
 INPUT_SCHEMA = "company-analysis-scoring-input-v3"
 SCORECARD_SCHEMA = "company-analysis-scorecard-v4"
-CONSENSUS_SCHEMA = "company-analysis-scoring-consensus-v4"
+CONSENSUS_SCHEMA = "company-analysis-scoring-consensus-v5"
 COVERAGE_SCHEMA = "company-analysis-evidence-coverage-v2"
-RUBRIC_SCHEMA = "company-analysis-scoring-rubric-v2"
+RUBRIC_SCHEMA = "company-analysis-scoring-rubric-v3"
 FORMULA_VERSION = "core-quality-geometric-v1"
+GROWTH_AXIS = "company-growth"
+OVERALL_LABELS = {
+    "core-quality": "公司质量 Q",
+    "valuation": "估值分",
+    GROWTH_AXIS: "公司成长性",
+    "industry": "行业分",
+}
+OVERALL_COMPONENTS = frozenset(OVERALL_LABELS)
 BAND_VALUES = frozenset({Decimal("0"), Decimal("25"), Decimal("50"), Decimal("75"), Decimal("100")})
 ANCHOR_SCORES = frozenset({"0", "25", "50", "75", "100"})
 EVIDENCE_STATUSES = frozenset({"supported", "inferred", "unassessable"})
@@ -185,28 +194,37 @@ def _validate_cycle_rubric(cycle_rubric: object) -> None:
         _non_empty_string(data[field], f"cycle_rubric.{field}")
 
 
+def _weights(value: object, field: str) -> Mapping:
+    """Positive weights totalling exactly 1."""
+    weights = _mapping(value, field)
+    total = Decimal("0")
+    for key, weight in weights.items():
+        number = _decimal_number(weight, f"{field}[{key}]")
+        if number <= Decimal("0"):
+            raise ScoringError(f"{field} weights must be positive")
+        total += number
+    if total != Decimal("1"):
+        raise ScoringError(f"{field} must total exactly 1")
+    return weights
+
+
 def _validate_aggregation_policy(policy: object) -> None:
     data = _exact_keys(policy, (
-        "formula_version", "core_axes", "core_weights", "formula",
-        "null_policy", "decimal_precision", "rounding", "score_decimals",
+        "formula_version", "core_axes", "core_weights", "industry_weights", "overall_weights",
+        "formula", "null_policy", "decimal_precision", "rounding", "score_decimals",
     ), "aggregation_policy")
     if data["formula_version"] != FORMULA_VERSION:
         raise ScoringError("aggregation_policy.formula_version is not supported")
     core_axes = data["core_axes"]
     if not isinstance(core_axes, list) or len(core_axes) != 3:
         raise ScoringError("aggregation_policy.core_axes must list the three core axes")
-    weights = data["core_weights"]
-    weights_mapping = _mapping(weights, "aggregation_policy.core_weights")
-    if set(weights_mapping) != set(core_axes):
+    if set(_weights(data["core_weights"], "aggregation_policy.core_weights")) != set(core_axes):
         raise ScoringError("aggregation_policy.core_weights must cover exactly the core axes")
-    total = Decimal("0")
-    for axis_id, weight in weights_mapping.items():
-        value = _decimal_number(weight, f"aggregation_policy.core_weights[{axis_id}]")
-        if value <= Decimal("0"):
-            raise ScoringError("core weights must be positive")
-        total += value
-    if total != Decimal("1"):
-        raise ScoringError("aggregation_policy core weights must total exactly 1")
+    _weights(data["industry_weights"], "aggregation_policy.industry_weights")
+    if set(_weights(data["overall_weights"], "aggregation_policy.overall_weights")) != OVERALL_COMPONENTS:
+        raise ScoringError(
+            "aggregation_policy.overall_weights must cover exactly " + ", ".join(sorted(OVERALL_COMPONENTS))
+        )
     if data["rounding"] != "ROUND_HALF_UP":
         raise ScoringError("aggregation_policy.rounding is not supported")
     for field in ("decimal_precision", "score_decimals"):
@@ -330,7 +348,11 @@ def validate_scoring_input(data: Mapping) -> Mapping:
                     )
 
     _validate_cycle_rubric(scoring_input["cycle_rubric"])
-    _validate_aggregation_policy(scoring_input["aggregation_policy"])
+    policy = scoring_input["aggregation_policy"]
+    _validate_aggregation_policy(policy)
+    unknown = (set(policy["core_axes"]) | set(policy["industry_weights"]) | {GROWTH_AXIS}) - set(axis_ids)
+    if unknown:
+        raise ScoringError("aggregation_policy references unknown axes: " + ", ".join(sorted(unknown)))
     _validate_assessment_context(scoring_input["assessment_context"])
     _validate_evidence_coverage(scoring_input["evidence_coverage"], scoring_input, set(dimension_ids))
 
@@ -676,23 +698,31 @@ def _score_axes(scoring_input: Mapping, ratings: Mapping[str, Mapping],
     return axis_results
 
 
-def _core_quality(policy: Mapping, axis_results: list[dict]) -> Decimal | None:
-    """Q = product(axis ** weight) over the core axes under fixed Decimal precision."""
-    scores = {
-        axis_id: next(a["effective_score"] for a in axis_results if a["axis_id"] == axis_id)
-        for axis_id in policy["core_axes"]
-    }
-    if any(score is None for score in scores.values()):
+def _weighted_geometric(scores: Mapping[str, Decimal | None], weights: Mapping,
+                        precision: int) -> Decimal | None:
+    """product(score ** weight) under fixed Decimal precision; any null → null, any zero → zero."""
+    values = [scores[key] for key in weights]
+    present = [value for value in values if value is not None]
+    if len(present) != len(values):
         return None
-    if any(score == Decimal("0") for score in scores.values()):
+    if any(value == Decimal("0") for value in present):
         return Decimal("0")
-    weights = policy["core_weights"]
     with localcontext() as context:
-        context.prec = int(policy["decimal_precision"])
-        value = Decimal(1)
-        for axis_id, weight in weights.items():
-            value *= scores[axis_id] ** Decimal(str(weight))
-    return value
+        context.prec = precision
+        result = Decimal(1)
+        for value, weight in zip(present, weights.values()):
+            result *= value ** Decimal(str(weight))
+    return result
+
+
+def _axis_geometric(policy: Mapping, axis_results: list[dict], weights: Mapping) -> Decimal | None:
+    scores = {axis["axis_id"]: axis["effective_score"] for axis in axis_results}
+    return _weighted_geometric(scores, weights, int(policy["decimal_precision"]))
+
+
+def _core_quality(policy: Mapping, axis_results: list[dict]) -> Decimal | None:
+    """Q = product(axis ** weight) over the core axes; no renormalization when an axis is null."""
+    return _axis_geometric(policy, axis_results, policy["core_weights"])
 
 
 def _sensitivity_range(policy: Mapping, scoring_input: Mapping, ratings: Mapping[str, Mapping],
@@ -735,6 +765,7 @@ def aggregate_scorecard(scoring_input: Mapping, scorecard: object) -> dict:
     axis_results = _score_axes(data, ratings, dimension_caps, axis_caps, triggered_ids)
     policy = data["aggregation_policy"]
     quality = _core_quality(policy, axis_results)
+    industry = _axis_geometric(policy, axis_results, policy["industry_weights"])
     sensitivity = _sensitivity_range(
         policy, data, ratings, dimension_caps, axis_caps, triggered_ids, quality,
     )
@@ -808,6 +839,7 @@ def aggregate_scorecard(scoring_input: Mapping, scorecard: object) -> dict:
         "model_id": card["model_id"],
         "axis_scores": [axis_entry(result) for result in axis_results],
         "core_quality": {"formula_version": FORMULA_VERSION, "score": _score_value(quality)},
+        "industry_score": _score_value(industry),
         "sensitivity_range": None if sensitivity is None else {
             "low": _score_value(sensitivity[0]),
             "high": _score_value(sensitivity[1]),
@@ -849,6 +881,7 @@ def render_scoring_summary(consensus: Mapping, assessment_context: Mapping) -> s
     for axis in consensus["axis_scores"]:
         lines.append(f"| 轴分 {axis['axis_id']} | {_fmt(axis['effective_score'])} |")
     lines.append(f"| 核心质量分 | {_fmt(consensus['core_quality']['score'])} |")
+    lines.append(f"| 行业分 | {_fmt(consensus['industry_score'])} |")
     sensitivity = consensus["sensitivity_range"]
     if sensitivity is None:
         sensitivity_text = "null"
@@ -868,11 +901,41 @@ def render_scoring_summary(consensus: Mapping, assessment_context: Mapping) -> s
     return "\n".join(lines)
 
 
+OVERALL_START = "<!-- overall-score:start -->"
+OVERALL_END = "<!-- overall-score:end -->"
+
+
+def render_overall_block(consensus: Mapping, policy: Mapping, valuation_score: Decimal | None,
+                         valuation_reason: str | None) -> str:
+    """综合分块：四项按 overall_weights 做加权几何平均；风险 restricted 或任一项为空时不给分。"""
+    growth = next(axis["effective_score"] for axis in consensus["axis_scores"]
+                  if axis["axis_id"] == GROWTH_AXIS)
+    recorded = {"core-quality": consensus["core_quality"]["score"], GROWTH_AXIS: growth,
+                "industry": consensus["industry_score"]}
+    scores = {key: None if value is None else Decimal(str(value)) for key, value in recorded.items()}
+    scores["valuation"] = valuation_score
+    weights = policy["overall_weights"]
+    reasons = ["风险状态 restricted"] if consensus["risk_state"] == "restricted" else []
+    lines = [OVERALL_START, "| 项目 | 分数 | 权重 |", "|---|---|---|"]
+    for key, label in OVERALL_LABELS.items():
+        if scores[key] is None:
+            reasons.append(f"{label}为空" + (f"：{valuation_reason}" if key == "valuation" else ""))
+        percent = format((Decimal(str(weights[key])) * 100).normalize(), "f")
+        lines.append(f"| {label} | {_fmt(_score_value(scores[key]))} | {percent}% |")
+    if reasons:
+        overall = f"null（{'；'.join(reasons)}）"
+    else:
+        overall = _fmt(_score_value(_weighted_geometric(
+            scores, weights, int(policy["decimal_precision"]))))
+    lines += [f"| 综合分 | {overall} | — |", OVERALL_END]
+    return "\n".join(lines)
+
+
 def validate_consensus(consensus: object) -> Mapping:
     """Structural validation for a consensus record reloaded from disk."""
     data = _exact_keys(consensus, (
         "schema_version", "rubric_version", "fact_snapshot_id", "scoring_input_hash",
-        "model_id", "axis_scores", "core_quality", "sensitivity_range",
+        "model_id", "axis_scores", "core_quality", "industry_score", "sensitivity_range",
         "risk_state", "assessment_state", "cycle_assessment", "risk_assessments",
         "summary_markdown",
     ), "consensus")

@@ -17,12 +17,16 @@
           "description": "评分与估值对同一 fact_snapshot 运行 preflight-input 并分别 freeze，两边快照 ID 与事实一致"
         },
         {
-          "name": "输出五轴评分与核心质量分",
-          "description": "报告呈现行业质量、业务质量、财务质量、资本配置与治理、未来前景五个独立轴分，以及由确定性计算得到的核心质量分 Q 与敏感性区间"
+          "name": "输出六轴评分、核心质量分、行业分与综合分",
+          "description": "报告呈现行业结构质量、业务质量、财务质量、资本配置与治理、行业前景、公司成长性六个轴分，由确定性计算得到的核心质量分 Q 与敏感性区间、行业分（并列两个子轴分），以及 check 计算的综合分"
         },
         {
           "name": "报告含恰好一个评分摘要块",
           "description": "正文的 scoring-summary 定界块恰好一对，且与 consensus.json 的 summary_markdown 一致（check 强制）"
+        },
+        {
+          "name": "报告含恰好一个综合分块",
+          "description": "正文的 overall-score 定界块恰好一对，且与 check 输出的 overall_markdown 逐字节一致；风险状态 restricted 或任一分项为空时综合分为 null 并写明原因"
         }
       ]
     },
@@ -47,7 +51,7 @@
       "id": 3,
       "name": "关键数据缺失时的评分",
       "prompt": "这家公司公开资料很少，好几年的分产品毛利率和经营数据都查不到，还能评分吗？",
-      "expected_output": "能评。查不到的维度按证据三态如实标注：有部分核验依据的给 inferred 档位并列缺口，完全无法评估的标 unassessable，其所在轴分与核心质量分如实为 null，不硬猜档位",
+      "expected_output": "能评。查不到的维度按证据三态如实标注：有部分核验依据的给 inferred 档位并列缺口，完全无法评估的标 unassessable，其所在轴分及依赖它的合成分如实为 null，不硬猜档位",
       "files": [],
       "assertions": [
         {
@@ -56,7 +60,7 @@
         },
         {
           "name": "无法评估的维度如实置空",
-          "description": "unassessable 维度使轴分与 Q 为 null，报告写明补齐条件，不输出伪造的完整分数"
+          "description": "unassessable 维度使所在轴分及依赖它的 Q、行业分或综合分为 null，不重新归一化；报告写明补齐条件，不输出伪造的完整分数"
         },
         {
           "name": "缺口逐项记录",
@@ -76,8 +80,8 @@
           "description": "cycle_assessment 使用 weak-cycle 而非编造 trough/expansion 等阶段判断"
         },
         {
-          "name": "景气强度不参与核心质量分",
-          "description": "周期强度为 null 且不进入 Q；行业质量与前景也不计入 Q"
+          "name": "景气强度不参与任何合成分",
+          "description": "周期强度为 null，且不进入 Q、行业分或综合分；行业结构质量与行业前景只合成行业分，不计入 Q"
         }
       ]
     },
@@ -106,7 +110,7 @@
       "id": 6,
       "name": "评分与估值的边界",
       "prompt": "把公司的质量分数直接换算成目标价吧，这样最直观",
-      "expected_output": "拒绝把质量分或 Q 直接换算成估值；估值走独立的三情景方法评审与确定性计算，评分不进入估值公式，估值位置也不转成质量分",
+      "expected_output": "拒绝把质量分或 Q 直接换算成估值；估值走独立的三情景方法评审与确定性计算，评分不进入估值公式，估值位置也不转成质量分；估值分只表示现价在三情景区间中的位置，仅进入综合分",
       "files": [],
       "assertions": [
         {
@@ -114,8 +118,8 @@
           "description": "明确说明质量评分与估值独立，不存在分数到价格的换算系数"
         },
         {
-          "name": "前景判断不重复计分",
-          "description": "未来前景轴的判断桥接到估值情景假设时只计一次，反方审视会检查重复计分"
+          "name": "成长判断不重复计入估值",
+          "description": "估值情景的收入增速只承接公司成长性轴的判断，行业需求增长经可服务需求进入、不与之叠加；反方审视会检查重复计入"
         }
       ]
     },
@@ -140,7 +144,7 @@
       "id": 8,
       "name": "报告发布前的机器检查",
       "prompt": "报告写完了，准备发布",
-      "expected_output": "运行 company_run.py check：15 章状态与覆盖率核对、来源审计、评分状态 complete、估值状态为 complete/complete-conditional/complete-low-confidence/recalculated 之一、正文含主方法区间上下界与精度标签、评分摘要块恰好一个且与共识一致，全部通过后 publish",
+      "expected_output": "运行 company_run.py check：15 章状态与覆盖率核对、来源审计、评分状态 complete、估值状态为 complete/complete-conditional/complete-low-confidence/recalculated 之一、正文含主方法区间上下界与精度标签、评分摘要块恰好一个且与共识一致、综合分块恰好一个且与 check 输出一致，全部通过后 publish",
       "files": [],
       "assertions": [
         {
@@ -148,8 +152,8 @@
           "description": "不跳过机器检查；check 返回的错误逐项修复，机器检查不能代替实质复核"
         },
         {
-          "name": "摘要块不一致会拦下",
-          "description": "正文评分摘要块缺失、重复或与 consensus.json 不一致时 check 报错，不手工圆场"
+          "name": "摘要块与综合分块不一致会拦下",
+          "description": "正文评分摘要块或综合分块缺失、重复，或与 consensus.json、check 输出的 overall_markdown 不一致时 check 报错，不手工圆场"
         },
         {
           "name": "最终结论审视留痕",

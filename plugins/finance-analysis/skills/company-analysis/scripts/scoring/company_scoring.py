@@ -246,7 +246,7 @@ def _input_from_sources(
         fact_ids.add(fact["fact_id"])
     if set(rubric) != _RUBRIC_KEYS:
         raise ContractError("rubric has an unsupported schema")
-    if rubric.get("schema_version") != "company-analysis-scoring-rubric-v2":
+    if rubric.get("schema_version") != scoring_consensus.RUBRIC_SCHEMA:
         raise ContractError("rubric schema is not supported")
     rubric_version = rubric.get("rubric_version")
     if not isinstance(rubric_version, str) or not rubric_version.strip():
