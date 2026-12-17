@@ -239,31 +239,6 @@
       "homepage": "https://github.com/Piebald-AI/claude-code-lsps"
     },
     {
-      "name": "remotion",
-      "description": "Remotion 视频制作最佳实践，涵盖 React 视频创建、动画、音频、字幕、3D 等领域知识",
-      "category": "development",
-      "source": {
-        "source": "url",
-        "url": "https://github.com/remotion-dev/skills.git"
-      },
-      "author": {
-        "name": "Remotion",
-        "url": "https://remotion.dev"
-      },
-      "strict": false,
-      "skills": [
-        "./skills/remotion"
-      ],
-      "keywords": [
-        "remotion",
-        "video",
-        "react",
-        "animation",
-        "composition"
-      ],
-      "homepage": "https://github.com/remotion-dev/skills"
-    },
-    {
       "name": "antd-skill",
       "description": "Ant Design 生态技能集，提供 antd v6 组件决策指南和 @ant-design/cli 离线 API 查询、迁移分析工作流",
       "category": "development",

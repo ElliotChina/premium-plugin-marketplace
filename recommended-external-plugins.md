@@ -1,8 +1,8 @@
 # 外部来源插件清单
 
-本清单记录市场中来自外部仓库的内容,共三节:**外部插件市场推荐**(19 个),可从上游仓库直接安装;**外部插件引用**(4 个)仍由市场配置以远程仓库方式引用;**外部技能引用**(26 个)为内嵌到本地插件的第三方 Skill 副本,由 `.github/workflows/sync-external-skills.yml` 按映射表定时同步。
+本清单记录市场中来自外部仓库的内容,共三节:**外部插件市场推荐**(20 个),可从上游仓库直接安装;**外部插件引用**(3 个)仍由市场配置以远程仓库方式引用;**外部技能引用**(27 个)为内嵌到本地插件的第三方 Skill 副本,由 `.github/workflows/sync-external-skills.yml` 按映射表定时同步。
 
-## 外部插件市场推荐(19 个)
+## 外部插件市场推荐(20 个)
 
 | 插件 | 分类 | 说明 | 上游仓库 |
 |------|------|------|----------|
@@ -25,13 +25,13 @@
 | ponytail | 工程 | "懒惰资深开发者"提示词:最小改动、复用优先,附审查/审计命令 | [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) |
 | sepia | 写作 | 去 AI 味写作技能:write/review/refactor/recreate/hemingway 五种操作,叙事架构层修复,含中文校准 | [Nanako0129/sepia](https://github.com/Nanako0129/sepia) |
 | security-audit-skill | 安全 | 全代码库安全审计 harness:六阶段猎捕 + 对抗式验证,覆盖云、供应链、LLM 等 15+ 攻击类别,适合重大发布前深度审计 | [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) |
+| remotion | 开发 | Remotion 官方 Claude Code 插件:用 React 制作视频,涵盖动画、音频、字幕与渲染 | [remotion-dev/claude-code-plugin](https://github.com/remotion-dev/claude-code-plugin) |
 
-## 外部插件引用(4 个,仍在市场中)
+## 外部插件引用(3 个,仍在市场中)
 
 | 插件 | 分类 | 说明 | 上游仓库 |
 |------|------|------|----------|
 | playwright-cli | 开发 | 基于 CLI 的浏览器自动化,token 节省型工作流 | [microsoft/playwright-cli](https://github.com/microsoft/playwright-cli) |
-| remotion | 开发 | React 视频制作:动画、音频、字幕、3D | [remotion-dev/skills](https://github.com/remotion-dev/skills) |
 | antd-skill | 开发 | Ant Design v6 组件决策指南与离线 API 查询 | [ant-design/antd-skill](https://github.com/ant-design/antd-skill) |
 | shadcn | 设计 | shadcn/ui 组件管理与开发技能 | [shadcn-ui/ui](https://github.com/shadcn-ui/ui) |
 

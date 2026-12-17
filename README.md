@@ -1,10 +1,10 @@
 # Premium Plugin Marketplace
 
-个人精选的 Claude Code 插件市场集合，包含 21 个高质量插件，涵盖前端开发、设计、测试、金融、视频等多个领域。
+个人精选的 Claude Code 插件市场集合，包含 20 个高质量插件，涵盖前端开发、设计、测试、金融、视频等多个领域。
 
 ## 特性
 
-- **21 个精选插件** - 17 个本地维护 + 4 个外部引用
+- **20 个精选插件** - 17 个本地维护 + 3 个外部引用
 - **持续更新** - 本地技能跟随上游仓库同步
 - **按需裁剪** - 已移除的外部插件见[外部插件推荐](recommended-external-plugins.md)，可随时从上游仓库自行安装
 
@@ -32,14 +32,13 @@
 | **drawio** | 自然语言生成 Draw.io 图表：流程图、架构图、时序图、ER 图、UML 类图等，附模板与 XML 校验脚本（来自 [awesome-copilot](https://github.com/github/awesome-copilot)） | 设计 |
 | **deepwiki** | AI 驱动的 GitHub 仓库文档查询 | 开发 |
 
-### 外部引用插件（4 个）
+### 外部引用插件（3 个）
 
 以下插件由市场配置直接引用上游仓库，安装市场时自动拉取：
 
 | 插件 | 说明 | 作者 |
 |------|------|------|
 | **playwright-cli** | 基于 CLI 的高效浏览器自动化，适合 token 节省型工作流 | Microsoft |
-| **remotion** | React 视频制作最佳实践：动画、音频、字幕、3D | Remotion |
 | **antd-skill** | Ant Design v6 组件决策指南和离线 API 查询 | Ant Design |
 | **shadcn** | shadcn/ui 组件管理与开发技能 | shadcn |
 
