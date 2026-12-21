@@ -23,7 +23,7 @@
 | **vue-volar** | Vue.js 语言服务（Volar），启动时动态探测 TypeScript SDK 路径，支持 monorepo 嵌套项目 | 开发 |
 | **thinking** | 思维工具：意图访谈、创意发散收敛、方案拷问、领域建模，把模糊想法打磨成清晰方案 | 生产力 |
 | **product-plan** | 产品规划：Git 友好的 PRD 体系管理与需求期 PRD 撰写，需求建档到上线合入 | 生产力 |
-| **prototype-design** | 原型设计：prototype-app 可执行镜像原型（生产零耦合、随代码库归档）+ prototype 即抛式发散对比 | 设计 |
+| **prototype-design** | 原型设计：prototype-app 可执行镜像原型（生产零耦合、随代码库归档）+ mock-prototype 离线可演示原型（项目自身代码 + mock HTTP 层，无需后端）+ prototype 即抛式发散对比 | 设计 |
 | **devops** | DevOps 技能集：CI/CD 流水线、生产发布、可观测性与插桩 | 开发 |
 | **writing** | 中文写作：humanizer-zh 去 AI 味润色与 human-writing 活人感写作 | 生产力 |
 | **image** | Unsplash / Pexels / Pixabay / MediaWiki / Openverse 图片与视频搜索下载，支持五来源聚合搜索 | 设计 |
