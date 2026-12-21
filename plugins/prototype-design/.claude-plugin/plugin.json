@@ -1,7 +1,7 @@
 {
   "name": "prototype-design",
-  "version": "0.3.2",
-  "description": "原型设计插件：prototype-app 在真实前端项目中构建可执行、可点击、页面互通的镜像原型（生产零耦合、晋升后随代码库永久归档）；prototype 提供即抛式单件 UI 发散对比",
+  "version": "0.4.0",
+  "description": "原型设计插件：prototype-app 在真实前端项目中构建可执行、可点击、页面互通的镜像原型（生产零耦合、晋升后随代码库永久归档）；mock-prototype 用项目自身代码配合开发模式下的 mock 替换 HTTP 层，做无需后端的离线演示；prototype 提供即抛式单件 UI 发散对比",
   "author": {
     "name": "elliot",
     "url": "https://github.com/ElliotChina"
@@ -14,6 +14,8 @@
     "frontend",
     "clickable-prototype",
     "archive",
-    "variants"
+    "variants",
+    "mock",
+    "offline-demo"
   ]
 }

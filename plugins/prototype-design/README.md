@@ -1,6 +1,6 @@
 # prototype-design
 
-原型设计技能插件：在真实前端项目中构建**可执行、可点击、页面互通**的镜像原型——生产零耦合、晋升不删除，原型随代码库永久归档。
+原型设计插件：prototype-app 在真实前端项目中构建可执行、可点击、页面互通的镜像原型（生产零耦合、晋升后随代码库永久归档）；mock-prototype 用项目自身代码配合开发模式下的 mock 替换 HTTP 层，做无需后端的离线演示；prototype 提供即抛式单件 UI 发散对比
 
 ## 技能
 
@@ -18,6 +18,14 @@
 - **两种起点**：从现有生产页面生成（直接镜像其目录组织），或 0→1 新建（路径指向未来路由、结构套用最相近生产页模板、晋升时定锚）
 
 附 LOGIC.md 分支：单文件状态机推演 HTML（自由操作按钮 + 引导式场景），可交给非开发者验证业务逻辑；翻选器逐字规格见 PICKER.md。
+
+### mock-prototype
+
+用项目自身的页面与请求层搭出无需后端即可点击的原型：开发模式下用声明式 mock 替换 HTTP 层，适用于需求评审、开发对齐与客户演示。
+
+与 prototype-app 分工：mock-prototype 不另建 `prototypes/` 目录，原型就是项目代码，交付物纳入项目版本管理；prototype-app 则把原型放进镜像目录并随代码库归档。
+
+附 `CONVENTIONS.md`（约定细则与一致性用例）、`ADAPTING.md`（适配新项目的画像与拦截点）；`templates/` 为可选的 TypeScript + Vite + axios 参考实现。
 
 ### prototype（源自 [emilkowalski/skills](https://github.com/emilkowalski/skills)，MIT）
 
